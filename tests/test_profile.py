@@ -1,9 +1,11 @@
 """YAML/profile checks only; no Home Assistant or LAN connection."""
 from pathlib import Path
 import ast
+import asyncio
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock, Mock
 import yaml
 
 CONGA_PRODUCT = "kofl9ubyyyfznpxw"  # product id checked at cloud discovery
@@ -34,6 +36,32 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), expected)
             target.write_text('stale profile')
             self.assertEqual(Path(install(coordinator)).read_bytes(), expected)
+            target.write_text('custom profile')
+            install(coordinator, False)
+            self.assertEqual(target.read_text(), 'custom profile')
+            target.unlink()
+            self.assertEqual(Path(install(coordinator, False)).read_bytes(), expected)
+
+    def test_startup_retries_only_the_failed_matching_tuya_entry(self):
+        source = (Path(__file__).resolve().parents[1] /
+                  'custom_components/cecotec_conga/__init__.py')
+        method = next(node for node in ast.walk(ast.parse(source.read_text()))
+                      if isinstance(node, ast.AsyncFunctionDef)
+                      and node.name == 'reload_failed_tuya_local')
+        error = object()
+        namespace = {'HomeAssistant': object,
+                     'ConfigEntryState': SimpleNamespace(SETUP_ERROR=error)}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), 'exec'), namespace)
+        entries = [
+            SimpleNamespace(entry_id='failed-conga', data={'type': 'cecotec_conga8290_vacuum'}, state=error),
+            SimpleNamespace(entry_id='loaded-conga', data={'type': 'cecotec_conga8290_vacuum'}, state=object()),
+            SimpleNamespace(entry_id='other-device', data={'type': 'other'}, state=error),
+        ]
+        config_entries = SimpleNamespace(async_entries=Mock(return_value=entries),
+                                         async_reload=AsyncMock())
+        asyncio.run(namespace['reload_failed_tuya_local'](SimpleNamespace(config_entries=config_entries)))
+        config_entries.async_entries.assert_called_once_with('tuya_local')
+        config_entries.async_reload.assert_awaited_once_with('failed-conga')
 
     def test_profile_targets_the_same_supported_product_as_the_selector(self):
         profile = self.profile

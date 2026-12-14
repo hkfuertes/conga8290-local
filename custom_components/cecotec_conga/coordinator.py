@@ -99,7 +99,7 @@ class CongaMapCoordinator:
         _LOGGER.info("roomclean %s x%d sent (moves robot): %s",
                      room_ids, passes, resp or "sent")
 
-    def install_tuya_local_profile(self) -> str:
+    def install_tuya_local_profile(self, overwrite: bool = True) -> str:
         """Re-copy the embedded device YAML into tuya_local's devices dir."""
         import shutil
         src = Path(__file__).parent / "tuya_local_profile.yaml"
@@ -107,7 +107,8 @@ class CongaMapCoordinator:
             "custom_components/tuya_local/devices"))
         dst_dir.mkdir(parents=True, exist_ok=True)
         dst = dst_dir / "cecotec_conga8290_vacuum.yaml"
-        shutil.copyfile(src, dst)
+        if overwrite or not dst.exists():
+            shutil.copyfile(src, dst)
         return str(dst)
 
     # ----------------------------------------------------------------- utils

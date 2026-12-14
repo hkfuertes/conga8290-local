@@ -7,9 +7,10 @@ day-to-day robot control.
 """
 import logging
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.helpers.start import async_at_started
 
 from .const import ATTR_PASSES, ATTR_ROOMS, CONF_LOCAL_KEY, DOMAIN
 from .coordinator import CongaMapCoordinator
@@ -26,7 +27,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coord = CongaMapCoordinator(hass, dict(entry.data))
+    await hass.async_add_executor_job(coord.install_tuya_local_profile, False)
     hass.data[DOMAIN][entry.entry_id] = coord
+
+    async def reload_failed_tuya_local(started_hass: HomeAssistant) -> None:
+        for tuya_entry in started_hass.config_entries.async_entries("tuya_local"):
+            if (tuya_entry.data.get("type") == "cecotec_conga8290_vacuum"
+                    and tuya_entry.state is ConfigEntryState.SETUP_ERROR):
+                await started_hass.config_entries.async_reload(tuya_entry.entry_id)
+
+    entry.async_on_unload(async_at_started(hass, reload_failed_tuya_local))
 
     async def refresh_map(call: ServiceCall) -> None:
         await coord.async_refresh_map()
