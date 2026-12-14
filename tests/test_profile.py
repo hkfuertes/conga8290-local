@@ -1,5 +1,8 @@
 """YAML/profile checks only; no Home Assistant or LAN connection."""
 from pathlib import Path
+import ast
+import tempfile
+from types import SimpleNamespace
 import unittest
 import yaml
 
@@ -11,6 +14,26 @@ class ProfileTests(unittest.TestCase):
     def setUpClass(cls):
         cls.profile = yaml.safe_load((Path(__file__).resolve().parents[1] /
                                       'cecotec_conga8290_vacuum.yaml').read_text())
+
+    def test_reinstall_button_writes_the_filename_expected_by_tuya_local(self):
+        root = Path(__file__).resolve().parents[1]
+        source = root / 'custom_components/cecotec_conga/coordinator.py'
+        # Execute the real installer without importing Home Assistant or robot code.
+        method = next(node for node in ast.walk(ast.parse(source.read_text()))
+                      if isinstance(node, ast.FunctionDef)
+                      and node.name == 'install_tuya_local_profile')
+        namespace = {'Path': Path, '__file__': str(source)}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), 'exec'), namespace)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = SimpleNamespace(path=lambda path: str(Path(tmp) / path))
+            coordinator = SimpleNamespace(hass=SimpleNamespace(config=config))
+            install = namespace['install_tuya_local_profile']
+            target = Path(install(coordinator))
+            self.assertEqual(target, Path(tmp) / 'custom_components/tuya_local/devices/cecotec_conga8290_vacuum.yaml')
+            expected = (root / 'cecotec_conga8290_vacuum.yaml').read_bytes()
+            self.assertEqual(target.read_bytes(), expected)
+            target.write_text('stale profile')
+            self.assertEqual(Path(install(coordinator)).read_bytes(), expected)
 
     def test_profile_targets_the_same_supported_product_as_the_selector(self):
         profile = self.profile

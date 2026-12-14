@@ -106,7 +106,7 @@ class CongaMapCoordinator:
         dst_dir = Path(self.hass.config.path(
             "custom_components/tuya_local/devices"))
         dst_dir.mkdir(parents=True, exist_ok=True)
-        dst = dst_dir / src.name
+        dst = dst_dir / "cecotec_conga8290_vacuum.yaml"
         shutil.copyfile(src, dst)
         return str(dst)
 
