@@ -1,6 +1,11 @@
 """YAML/profile checks only; no Home Assistant or LAN connection."""
 from pathlib import Path
+import ast
+import asyncio
+import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock, Mock
 import yaml
 
 CONGA_PRODUCT = "kofl9ubyyyfznpxw"  # product id checked at cloud discovery
@@ -11,6 +16,52 @@ class ProfileTests(unittest.TestCase):
     def setUpClass(cls):
         cls.profile = yaml.safe_load((Path(__file__).resolve().parents[1] /
                                       'cecotec_conga8290_vacuum.yaml').read_text())
+
+    def test_reinstall_button_writes_the_filename_expected_by_tuya_local(self):
+        root = Path(__file__).resolve().parents[1]
+        source = root / 'custom_components/cecotec_conga/coordinator.py'
+        # Execute the real installer without importing Home Assistant or robot code.
+        method = next(node for node in ast.walk(ast.parse(source.read_text()))
+                      if isinstance(node, ast.FunctionDef)
+                      and node.name == 'install_tuya_local_profile')
+        namespace = {'Path': Path, '__file__': str(source)}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), 'exec'), namespace)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = SimpleNamespace(path=lambda path: str(Path(tmp) / path))
+            coordinator = SimpleNamespace(hass=SimpleNamespace(config=config))
+            install = namespace['install_tuya_local_profile']
+            target = Path(install(coordinator))
+            self.assertEqual(target, Path(tmp) / 'custom_components/tuya_local/devices/cecotec_conga8290_vacuum.yaml')
+            expected = (root / 'cecotec_conga8290_vacuum.yaml').read_bytes()
+            self.assertEqual(target.read_bytes(), expected)
+            target.write_text('stale profile')
+            self.assertEqual(Path(install(coordinator)).read_bytes(), expected)
+            target.write_text('custom profile')
+            install(coordinator, False)
+            self.assertEqual(target.read_text(), 'custom profile')
+            target.unlink()
+            self.assertEqual(Path(install(coordinator, False)).read_bytes(), expected)
+
+    def test_startup_retries_only_the_failed_matching_tuya_entry(self):
+        source = (Path(__file__).resolve().parents[1] /
+                  'custom_components/cecotec_conga/__init__.py')
+        method = next(node for node in ast.walk(ast.parse(source.read_text()))
+                      if isinstance(node, ast.AsyncFunctionDef)
+                      and node.name == 'reload_failed_tuya_local')
+        error = object()
+        namespace = {'HomeAssistant': object,
+                     'ConfigEntryState': SimpleNamespace(SETUP_ERROR=error)}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), 'exec'), namespace)
+        entries = [
+            SimpleNamespace(entry_id='failed-conga', data={'type': 'cecotec_conga8290_vacuum'}, state=error),
+            SimpleNamespace(entry_id='loaded-conga', data={'type': 'cecotec_conga8290_vacuum'}, state=object()),
+            SimpleNamespace(entry_id='other-device', data={'type': 'other'}, state=error),
+        ]
+        config_entries = SimpleNamespace(async_entries=Mock(return_value=entries),
+                                         async_reload=AsyncMock())
+        asyncio.run(namespace['reload_failed_tuya_local'](SimpleNamespace(config_entries=config_entries)))
+        config_entries.async_entries.assert_called_once_with('tuya_local')
+        config_entries.async_reload.assert_awaited_once_with('failed-conga')
 
     def test_profile_targets_the_same_supported_product_as_the_selector(self):
         profile = self.profile

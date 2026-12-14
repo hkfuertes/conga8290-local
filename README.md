@@ -19,6 +19,27 @@ Two deliverables:
 3. Settings → Devices → Add Integration → **Cecotec Conga 8290**: enter your Cecotec email/password/country code and the robot's IP.
 4. A `camera.conga_map` entity appears with `calibration_points` and `rooms` attributes.
 
+### Updates and Tuya Local profile recovery
+
+A new manifest version is published as a GitHub release after the tests pass on `main`.
+In HACS, refresh this repository's information, install the update and restart Home
+Assistant. Existing integration entries do not need to be recreated.
+
+When Cecotec Conga loads (including after a Home Assistant restart), it automatically
+restores a missing Tuya Local profile without overwriting an existing/customized file.
+After HA starts, it retries only a matching Conga Tuya Local entry in `setup_error`,
+covering the case where Tuya Local tried to load before the profile was restored.
+
+If Tuya Local removes custom profiles during an update, restart HA for automatic
+recovery. Without restarting, press **Reinstall template** (or call
+`cecotec_conga.install_template`), then reload the existing Tuya Local integration.
+The manual action deliberately replaces the file with the bundled profile.
+
+The installer writes
+`/config/custom_components/tuya_local/devices/cecotec_conga8290_vacuum.yaml`, preserving
+the filename expected by existing entries even though the bundled source file has
+a different name.
+
 ### Dashboard (lovelace-xiaomi-vacuum-map-card)
 
 Install the card (HACS → *Lovelace* → `lovelace-xiaomi-vacuum-map-card`), then use this config — calibration comes live from the camera, nothing to copy:

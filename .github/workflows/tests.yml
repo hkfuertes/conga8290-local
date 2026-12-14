@@ -1,5 +1,7 @@
 name: Offline tests
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -12,9 +14,25 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_*.py'
       - name: lib self-checks
         run: |
-          python3 custom_components/conga_map/lib/mapfile.py
-          python3 -c "
-import sys; sys.path.insert(0, 'custom_components/conga_map')
-from lib.cloud import OEMCloud
-from lib.s3map import storage_config
-print('imports OK')"
+          python3 custom_components/cecotec_conga/lib/mapfile.py
+          python3 -c "import sys; sys.path.insert(0, 'custom_components/cecotec_conga'); from lib.cloud import OEMCloud; from lib.s3map import storage_config; print('imports OK')"
+
+  release:
+    needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish new manifest version for HACS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('custom_components/cecotec_conga/manifest.json'))['version'])")
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already published"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
